@@ -27,7 +27,7 @@ blueprint:
 trace:
     stored_traces: 10
 
-mode: restart
+mode: parallel
 max_exceeded: silent
 
 variables:

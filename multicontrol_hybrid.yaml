@@ -50,7 +50,7 @@ blueprint:
 trace:
     stored_traces: 10
 
-mode: restart
+mode: parallel
 
 variables:
   relays: !input 'relays'
