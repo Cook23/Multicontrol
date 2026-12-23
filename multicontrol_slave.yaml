@@ -1,7 +1,7 @@
 blueprint:
   name: Multicontrol n entities (slave)
   description: |
-    ## Link On/Off State of Multiple Devices v2.1.0 (slave relays)
+    ## Link On/Off State of Multiple Devices v2.1.1 (slave relays)
 
     Links the on/off state of relays with slave relays (relays that follow, for example switches kept in sync together by Zigbee bindings).
 

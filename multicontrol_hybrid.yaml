@@ -1,7 +1,7 @@
 blueprint:
   name: Multicontrol n entities (hybrid)
   description: |
-    ## Link On/Off State of Multiple Devices v2.0.0 (hybrid groups)
+    ## Link On/Off State of Multiple Devices v2.0.1 (hybrid groups)
 
     Links the on/off state of relays that have no separate switch (stock devices) with switches that have one (separate switch and relay endpoints, kept in sync together by Zigbee bindings).
 

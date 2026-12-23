@@ -1,7 +1,7 @@
 blueprint:
   name: Multicontrol n entities
   description: |
-    ## Link On/Off State of Multiple Devices v1.0.1
+    ## Link On/Off State of Multiple Devices v1.0.2
 
     Select multiple entities to link their on/off state.  If any selected entity is turned on or off, the other selected entities will be sent a matching on or off command.
 
