@@ -7,8 +7,10 @@ blueprint:
 
     You can select any entity, but only entities supported by the `homeassistant.turn_on` or `homeassistant.turn_off` service calls will work.
 
+    The first change acts immediately. The following changes are masked: each one is ignored and adds a 1 s delay, until there has been 1 s without any change. This prevents the echoes of the commands from causing an oscillation.
+
     ### Requirements
-    * All selected entities MUST suport `homeassistant.turn_on` and `homeassistant.turn_off` or errors will be logged and the blueprint will not work.
+    * All selected entities MUST support `homeassistant.turn_on` and `homeassistant.turn_off` or errors will be logged and the blueprint will not work.
     * Requires Home Assistant 2024.10.0 or newer.
 
     ### Credits

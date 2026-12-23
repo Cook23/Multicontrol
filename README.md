@@ -26,7 +26,7 @@ Setup in Zigbee2MQTT, for two switches A and B:
 - Side effect of `press_start`: a long press toggles the local relay but sends nothing to the bindings, so the switches stay out of sync until the next short press. A long `Switch long press duration` (for example 5000 ms) makes this unlikely.
 - For more than two switches, the firmware documentation describes binding to a Zigbee group. It also lists that end devices do not respond to group commands: use the router build.
 
-A command sent from Home Assistant to one relay is not propagated by the bindings: only physical presses are. This is what the `slave` and `hybrid` blueprints below take care of. They never read the state of the slave relays, so a missing state report (issue #548 above) does not affect them.
+A command sent from Home Assistant to one relay is not propagated by the bindings: only physical presses are. The `slave` and `hybrid` blueprints below propagate the state changes of the relays listed in `relays`, whatever their cause. A command sent from Home Assistant to a slave relay is not propagated: send it to one of the `relays` instead. The blueprints never read the state of the slave relays, so a missing state report (issue #548 above) does not affect them.
 
 ### Mixed installation: alternative switches and stock relays
 
@@ -38,12 +38,16 @@ Use `toggle_smart_sync` on the alternative switches: the stock relay then receiv
 
 ## The blueprints
 
-All three share the same masking rule:
+All three share the same masking rule (except `multicontrol_slave.yaml` with a single relay, which needs none):
 
 - The first relay state change that is not masked acts immediately.
-- Every later state change re-arms a 1 s masking delay and is ignored, until there has been 1 s without any state change.
+- Every later state change is ignored and adds its own 1 s masking delay. The masking ends when there has been 1 s without any state change, and never less than 1 s after the first run has finished sending its commands.
 
-This is implemented with `mode: restart`: every state change restarts the run, and only a run started outside the masking delay sends commands.
+This is implemented with `mode: parallel`: the first run always completes (it sends all its commands, then waits 1 s) and blocks any action of the echoes. Each echo starts its own run, which sends nothing and only waits 1 s. A state change acts only if no run is in progress.
+
+Do not use `mode: restart`: the first echo would kill the running automation while it is still sending its commands, before its masking delay starts, and the run started by an echo can be killed the same way by the next one. Some relays may then receive nothing, and the following echoes may be processed instead of being masked.
+
+A relay that comes back from `unavailable` or `unknown` to on or off counts as a state change: if it is not masked, its state is sent to the group.
 
 ### `multicontrol.yaml`
 
@@ -58,20 +62,21 @@ Inputs: `relays`, `slave_relays`.
 
 The first unmasked change of a relay is sent immediately to the other relays and to the slave relays.
 
-With a single entity in `relays`, there is no masking delay: every change of that relay is sent immediately to the slave relays. The relay never receives a command from the automation and the slave relays are never read, so the loop is open and cannot oscillate.
+With a single entity in `relays`, there is no masking delay: every change of that relay is sent immediately to the slave relays. The relay never receives a command from the automation and the slave relays are never read, so the loop is open and cannot oscillate. This single entity must be a real relay, not a Home Assistant group: a group counts as one entity, but its members would receive the commands, without masking.
 
 ### `multicontrol_hybrid.yaml`
 
 Inputs: `relays`, `switch_press`, `slave_relays`, `state_bit`.
 
 - `switch_press`: the "Switch press action" entities of the switches running the alternative firmware.
+- `slave_relays`: the relays of those switches. Select at least one: with an empty list, Home Assistant logs an error at every run.
 - `state_bit`: an `input_boolean` helper, one per group, used as internal state bit.
 
 Behaviour:
 
 - A press (`press`) toggles the internal bit. The resulting on or off is sent to the `relays` only; the slave relays follow by themselves through the Zigbee bindings. A press is never masked, but it starts the masking delay.
 - The first unmasked change of a relay sets the bit and is sent immediately to the other relays and to the slave relays.
-- 1 s after the last state change (press or relay), the slave relays are forced to the state of the bit (anti-desynchronisation).
+- 1 s after each event (press or relay change, even a masked one), the slave relays are forced to the state of the bit (anti-desynchronisation).
 - The state of the slave relays is never used.
 
 ## Echoes, case by case
@@ -103,7 +108,7 @@ Two stock relays S1 and S2, both OFF, synchronised by Home Assistant with no mas
 
 The ON/OFF pulse bounces between the two relays every τ forever: the lights blink on their own until someone stops the automation. One quick double action is enough; with more relays and crossing actions, the pattern gets more chaotic but never dies out.
 
-The masking delay breaks this: after the first change acts, every change within the next second is ignored. The echoes of steps 3 and 4 arrive within that second and send nothing. (The second change of S1, at step 2, is masked too: this is the limitation described below.)
+The masking delay breaks this: after the first change acts, every change is ignored until there has been 1 s without any change. The echoes of steps 3 and 4 arrive during the masking and send nothing. (The second change of S1, at step 2, is masked too: this is the limitation described below.)
 
 ### `multicontrol.yaml`: only stock relays
 
@@ -126,7 +131,7 @@ S is a source but never a consequence: the loop is open at the alternative end, 
 4. The ON command of step 2 arrives at X and Y after press 2: X and Y go back ON while S is OFF.
 5. S reports OFF → Home Assistant sends OFF to X and Y: the group is back in sync.
 
-The late echo creates a short desync, never an oscillation, because the echo goes towards devices that do not answer. Each report of S triggers a command with the state of S at that moment, and with `mode: restart` the last report of S always wins. The group ends in the state of S, provided the last report of S reaches Home Assistant.
+The late echo creates a short desync, never an oscillation, because the echo goes towards devices that do not answer. Each report of S triggers a command with the state of S at that moment, so the last command sent carries the last state of S. The group ends in the state of S, provided the last report of S reaches Home Assistant and the commands reach X and Y in the order they were sent.
 
 **Why `toggle_smart_sync`.** The echo is harmless only because it is idempotent: Home Assistant sends `turn_on` / `turn_off`, an explicit state. The binding from X to S must be explicit too. With `toggle_simple`, X sends TOGGLE: if S is not in the state X expects (late echo, lost command, change made from Home Assistant), the toggle moves S away from X, and nothing brings it back.
 
@@ -145,7 +150,7 @@ A press goes through Home Assistant: the internal bit is toggled and sent to the
 
 - With several stock relays, their echoes form the loop of `multicontrol.yaml`: the masking is required.
 - With a single stock relay R, the echo cannot loop: it sets the bit to the value it already has, is sent to the slave relays (which absorb it), and nothing is sent back to R. The masking is still required, for another reason: a late echo would overwrite the bit with an old state. Two quick presses send ON then OFF to R; without masking, the ON echo arriving after the second press sets the bit back to ON and sends ON to the slave relays. If the OFF echo is then lost, the bit stays wrong: the final resynchronisation forces the slave relays to the wrong state, and the next press starts from the wrong bit and seems to do nothing. With the masking, the bit changes only on presses and on genuine relay changes.
-- The final command to the slave relays (1 s after the last event) is absorbed like any command to slave relays.
+- The final command to the slave relays (1 s after each event) is absorbed like any command to slave relays.
 
 ### Summary
 
@@ -165,14 +170,14 @@ The original blueprint had a commented-out condition comparing `trigger.to_state
 - `this` is the state of the automation captured when the trigger fires, before the context of the new run is applied. `this.context` is the context of an earlier state write of the automation, not the context of the run that sent the commands (each run gets a new context).
 - A state change is linked to a command only through the context of the entity: when a service call targets an entity, the entity keeps that context for 5 s (`CONTEXT_RECENT_TIME_SECONDS` in Home Assistant). A device report arriving more than 5 s after the command gets a new context and looks like a manual change; a manual change arriving within 5 s of a command inherits the command's context and looks like a consequence of the automation.
 
-The context tells which call last touched the entity, not what caused the reported state. Hence the time-based masking below.
+The context tells which call last touched the entity, not what caused the reported state. Hence the time-based masking described above.
 
 ## Why it does not oscillate
 
 Let τ be the pure delay between a command sent by Home Assistant and the reception of the state change it causes.
 
-- Commands to the relays are sent only at an event that starts the 1 s masking delay: the first unmasked relay change, or a press.
-- Their echo comes back after τ. If τ < 1 s, it arrives while the masking delay is running: it is ignored and only re-arms the delay.
+- Commands to the relays are sent only by a run started by the first unmasked relay change or by a press. This run is never interrupted: it stays active until 1 s after its last command.
+- Their echo comes back after τ. If τ < 1 s, it arrives while that run is still active, whatever the order and the delays of the echoes: it is ignored and only adds its own masking delay.
 - Commands to the slave relays never come back as information: their state is not watched, and the firmware does not send bound commands when its relay is switched remotely.
 - In `multicontrol_slave.yaml` with a single relay, that relay never receives a command from the automation: there is no echo to mask, and no delay.
 

@@ -6,15 +6,15 @@ blueprint:
     Links the on/off state of relays that have no separate switch (stock devices) with switches that have one (separate switch and relay endpoints, kept in sync together by Zigbee bindings).
 
     ### Inputs
-    * **Relays** - state changes are processed. When one changes to on or off, the internal bit takes that state and the other relays receive a matching `homeassistant.turn_on` / `homeassistant.turn_off`.
+    * **Relays** - state changes are processed. When one changes to on or off, the internal bit takes that state and the other relays and the slave relays receive a matching `homeassistant.turn_on` / `homeassistant.turn_off`.
     * **Switch press** - the "switch press action" entities of the switches. Each press (`press`) toggles the internal bit, and the bit is sent to the relays. A press is never ignored.
-    * **Slave relays** - the relays of those switches. Their state is never read and their state changes never trigger anything. After a press they are already set by the direct Zigbee link; 1 s after the last event they are written with the value of the internal bit, which only confirms that state.
+    * **Slave relays** - the relays of those switches. Their state is never read and their state changes never trigger anything. After a press they are already set by the direct Zigbee link; 1 s after each event they are written with the value of the internal bit, which only confirms that state. Select at least one.
     * **Internal state bit** - one `input_boolean` helper per group, to create beforehand.
 
-    The state changes of the **relays** are masked until they are stable: every event, even a masked one, restarts a 1 s delay. Presses are never masked.
+    The state changes of the **relays** are masked until they are stable: every event, even a masked one, adds a 1 s delay. Presses are never masked.
 
     ### Requirements
-    * All selected entities MUST suport `homeassistant.turn_on` and `homeassistant.turn_off` or errors will be logged and the blueprint will not work.
+    * All selected entities MUST support `homeassistant.turn_on` and `homeassistant.turn_off` or errors will be logged and the blueprint will not work.
     * Requires Home Assistant 2024.10.0 or newer.
 
     ### Credits
